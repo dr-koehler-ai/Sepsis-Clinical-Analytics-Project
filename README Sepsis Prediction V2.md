@@ -1,34 +1,33 @@
-# Early Sepsis Prediction from Hourly ICU Data
+# Early Sepsis Prediction from Hourly ICU Data – V2
 
-Machine-learning project exploring early sepsis prediction from longitudinal ICU data.
+A machine learning project exploring early sepsis prediction using longitudinal ICU data.
 
-The project compares interpretable baseline models with a Random Forest while addressing common challenges in clinical machine learning:
+## Project Overview
 
-- Repeated observations per patient
-- Missing clinical measurements
-- Strong class imbalance
-- Temporal feature engineering
-- Patient-level data leakage
-- Clinically relevant threshold selection
+This project builds on the patient-level analysis in V1 and examines sepsis classification using hourly clinical observations.
 
-> **Clinical disclaimer:** This is an educational AI healthcare portfolio project and not a clinically validated decision-support system.
+It compares interpretable baseline models with a Random Forest and addresses several challenges common in clinical machine learning: repeated observations per patient, irregular measurement availability, substantial class imbalance, temporal feature engineering, and patient-level data leakage. The analysis also explores how classification thresholds affect sensitivity, precision, and the number of false-positive alerts.
+
+This is an educational portfolio project, not a clinically validated decision-support system and must not be used for diagnosis, treatment decisions, or patient care.
 
 ## Project Objective
 
-Can current clinical measurements, measurement availability and recent clinical trajectories be used to predict the provided hourly `SepsisLabel` in ICU patients?
+**Can current clinical measurements, measurement availability, and recent clinical trajectories be used to predict the provided hourly `SepsisLabel` in ICU patients?**
 
-Unlike a patient-level aggregation approach, this project retains the original hourly observations. The model can therefore generate updated predictions throughout a patient's ICU stay.
+Unlike the patient-level aggregation approach in V1, this project retains the original hourly observations. The model can therefore generate updated predictions throughout a patient's ICU stay.
 
 ## Dataset
 
-The project uses the *Prediction of Sepsis* dataset available through Kaggle and based on the PhysioNet/Computing in Cardiology Challenge 2019.
+The project uses the *Prediction of Sepsis* dataset available through Kaggle, based on the PhysioNet/Computing in Cardiology Challenge 2019.
+
+The dataset contains:
 
 - 40,336 ICU patients
 - 1,552,210 hourly observations
-- Vital signs, laboratory measurements and demographic variables
-- Binary hourly target: `SepsisLabel`
+- Vital signs, laboratory measurements, and demographic variables
+- A binary hourly target variable: `SepsisLabel`
 
-Each row represents one patient-hour. The provided target already represents an early-prediction label and was therefore not shifted again.
+Each row represents one patient-hour. The provided target already incorporates an early-prediction window, so no additional label shift was applied.
 
 ## Notebook
 
@@ -36,46 +35,50 @@ The complete analysis is available in [Sepsis_Prediction_V2-4.ipynb](./Sepsis_Pr
 
 ## Project Workflow
 
-1. Data integrity and temporal label validation
-2. Patient-level development/test split
-3. Analysis of hourly missingness
-4. Time-aware missing-value handling
-5. Measurement-indicator creation
-6. Six-hour temporal feature engineering
-7. Patient-grouped cross-validation
-8. Model comparison
-9. Development-only threshold selection
-10. Held-out test evaluation
-11. Random Forest feature importance
+1. Check data integrity and validate the temporal structure of the target labels.
+2. Split the dataset into development and test cohorts at patient level.
+3. Examine missingness across hourly observations.
+4. Handle missing values while preserving temporal information.
+5. Create measurement availability indicators.
+6. Generate temporal features using six-hour observation windows.
+7. Perform patient-grouped cross-validation.
+8. Compare model performance.
+9. Select a classification threshold using development data only.
+10. Evaluate the final model on the held-out test cohort.
+11. Examine Random Forest feature importance.
 
 ## Development and Test Design
 
-The split was performed at the patient level and stratified by whether a patient ever had a positive `SepsisLabel`.
+The dataset was split at patient level. Stratification was based on whether a patient had at least one positive `SepsisLabel` during the observed ICU stay.
 
 | Cohort | Patients | Patient-hours |
 |---|---:|---:|
 | Development | 32,268 | 1,240,596 |
 | Test | 8,068 | 311,614 |
 
-All observations belonging to the same patient remained in one cohort. There was no overlap of patient IDs between development and test data.
+All observations from an individual patient remained in the same cohort. No patient IDs appeared in both the development and test datasets.
+
+This prevents observations from the same patient from contributing to both model development and final evaluation.
 
 ## Missing-Value Strategy
 
-Clinical measurements were not available during every patient-hour. Laboratory variables were particularly sparse because they were measured irregularly.
+Clinical measurements were not available during every patient-hour. Laboratory measurements were particularly sparse because clinicians obtained them at irregular intervals.
 
-The following strategy was used:
+Missing values were handled in five steps:
 
 1. Sort observations by `Patient_ID` and `ICULOS`.
-2. Create a binary `*_measured_now` indicator before filling missing values.
-3. Carry the last available measurement forward within the same patient for no more than six hours.
-4. Leave values missing if no recent measurement was available.
-5. Impute remaining missing values using the median inside each model pipeline.
+2. Create binary `*_measured_now` indicators before filling missing values.
+3. Carry the last available measurement forward within the same patient for a maximum of six hours.
+4. Leave values missing when no recent measurement is available.
+5. Apply median imputation to the remaining missing values within each model pipeline.
 
-Because median imputation was part of the pipeline, imputation values were learned only from the corresponding training data.
+The measurement indicators preserve information about whether a variable was recorded during the current patient-hour.
 
-## Temporal Features
+Median imputation took place inside the model pipelines, ensuring that imputation values were calculated from the corresponding training data only.
 
-Six-hour temporal features were created for frequently measured vital signs:
+## Temporal Feature Engineering
+
+The analysis uses six-hour observation windows to capture recent changes in frequently measured vital signs:
 
 - Heart rate
 - Mean arterial pressure
@@ -83,37 +86,47 @@ Six-hour temporal features were created for frequently measured vital signs:
 - Temperature
 - Oxygen saturation
 
-For every variable, the model included:
+For each variable, the following temporal features were calculated:
 
-- Rolling mean
-- Rolling minimum
-- Rolling maximum
-- Rolling standard deviation
-- Change compared with six hours earlier
+| Feature | Description |
+|---|---|
+| Rolling mean | Average value within the observation window |
+| Rolling minimum | Lowest recorded value |
+| Rolling maximum | Highest recorded value |
+| Rolling standard deviation | Variation within the observation window |
+| Six-hour change | Difference compared with six hours earlier |
 
-Only current and previous observations were used. Future measurements were not included. The final feature matrix contained 96 predictors.
+These features capture recent physiological trends rather than relying solely on individual measurements.
+
+All calculations used current and previous observations. No future measurements were included.
+
+The final feature matrix contained 96 predictors.
 
 ## Leakage Prevention
 
-The project uses several safeguards against data leakage:
+Several methodological decisions aimed to prevent information from entering the model that would not be available at the intended prediction time.
 
-- Development/test splitting at the patient level
-- Cross-validation grouped by `Patient_ID`
-- No use of `Patient_ID` as a predictor
-- Forward filling within patients only
-- Past-looking rolling features
-- Measurement indicators created before forward filling
-- Median imputation inside model pipelines
-- Threshold selection using development predictions only
-- No test-set probabilities used for model fitting
+The development and test cohorts were separated at patient level, and cross-validation grouped observations by `Patient_ID`. Patient identifiers were excluded from the predictors.
+
+Forward filling was restricted to observations from the same patient. Rolling features used only current and previous measurements, and measurement availability indicators were created before forward filling.
+
+Median imputation took place inside the model pipelines. Classification threshold selection relied exclusively on development predictions.
+
+No test-set probabilities were used for model fitting.
 
 ## Cross-Validation
 
-Models were evaluated using five-fold `StratifiedGroupKFold` cross-validation. This ensured that all patient-hours belonging to one patient remained in the same fold. Out-of-fold probabilities were generated using `cross_val_predict`.
+Model evaluation used five-fold `StratifiedGroupKFold` cross-validation.
+
+Grouping by patient ensured that all hourly observations from an individual patient remained within the same fold. This avoided patient-level overlap between training and validation data during cross-validation.
+
+Out-of-fold probabilities were generated using `cross_val_predict`.
+
+These probabilities formed the basis for model comparison and subsequent classification threshold selection.
 
 ## Models
 
-The following models were compared:
+The project compared the following model configurations:
 
 - Dummy Classifier
 - Balanced Logistic Regression
@@ -123,58 +136,69 @@ The following models were compared:
 - Shallow Decision Tree
 - Random Forest
 
-Logistic Regression was used as an interpretable baseline. The Random Forest was selected as the final model because it achieved the strongest discrimination.
+Logistic regression served as an interpretable baseline. The different configurations examined whether measurement availability and temporal features improved model discrimination.
+
+The Random Forest was selected as the final model because it achieved the strongest discrimination among the evaluated configurations.
 
 ## Development Results
 
 | Model | ROC-AUC | Average Precision |
 |---|---:|---:|
 | Dummy Classifier | 0.492 | 0.018 |
-| Balanced LR - values | 0.736 | 0.070 |
-| Unweighted LR - values | 0.730 | 0.071 |
-| Unweighted LR - values + indicators | 0.755 | 0.077 |
-| Unweighted LR - complete temporal features | 0.762 | 0.080 |
+| Balanced LR – values | 0.736 | 0.070 |
+| Unweighted LR – values | 0.730 | 0.071 |
+| Unweighted LR – values + indicators | 0.755 | 0.077 |
+| Unweighted LR – complete temporal features | 0.762 | 0.080 |
 | Shallow Decision Tree | 0.740 | 0.083 |
 | Random Forest | **0.802** | **0.099** |
 
-The Random Forest outperformed the simpler baseline models. Average Precision remained much lower than ROC-AUC because positive patient-hours represented only approximately 1.8% of the data.
+Adding measurement availability indicators improved the performance of unweighted logistic regression. Including temporal features produced a further improvement.
+
+The Random Forest achieved the highest ROC-AUC and average precision among the evaluated models.
+
+Positive patient-hours accounted for only approximately 1.8% of the dataset. Given this substantial class imbalance, average precision remained considerably lower than ROC-AUC.
 
 ## Threshold Selection
 
-The default probability threshold of `0.5` was not assumed to be clinically appropriate.
+The default classification threshold of 0.5 was not assumed to be appropriate for a potential clinical early-warning application.
 
-Because missing a potential sepsis event may have serious consequences, sensitivity was prioritised. The highest threshold achieving at least 80% hourly sensitivity was selected using out-of-fold Random Forest probabilities from the development cohort.
+Missing a potential sepsis event may have serious clinical consequences. Sensitivity was therefore prioritized during threshold selection.
 
-This threshold was subsequently applied to the held-out test cohort without further adjustment.
+Using out-of-fold Random Forest probabilities from the development cohort, the analysis selected the highest classification threshold that achieved at least 80% hourly sensitivity.
 
-Threshold-dependent results were interpreted using:
+The selected threshold was then applied to the held-out test cohort without further adjustment.
 
-- Sensitivity
-- Specificity
+Model evaluation considered both hourly classification performance and patient-level alert behavior:
+
+- Sensitivity and specificity
 - Precision
 - Confusion matrix
 - Patient-level timely sensitivity
 - Lead time
 - Percentage of non-sepsis patients receiving an alert
 
+These measures address different aspects of performance, including the ability to identify positive patient-hours, the timing of alerts, and the potential burden of false-positive predictions.
+
 ## Held-Out Test Performance
 
-Threshold-independent performance on the held-out test cohort was:
+The Random Forest achieved the following threshold-independent results on the held-out test cohort:
 
 | Metric | Test result |
 |---|---:|
 | ROC-AUC | 0.809 |
 | Average Precision | 0.103 |
 
-The test results were similar to the grouped cross-validation results, suggesting stable discrimination within the available dataset.
+These results were similar to those obtained during grouped cross-validation, suggesting relatively stable discrimination within the available dataset.
 
-The high-sensitivity operating point nevertheless produced low precision and a substantial false-alert burden. The model is therefore not suitable for clinical deployment in its current form.
+However, the selected high-sensitivity threshold resulted in low precision and a substantial false-alert burden.
+
+Although the model showed an ability to distinguish between positive and negative patient-hours, its current performance is insufficient for clinical deployment.
 
 ## Model Interpretation
 
-Random Forest impurity-based feature importance identified `ICULOS` as the most influential individual feature.
+The Random Forest assigned the highest impurity-based feature importance to `ICULOS`, representing the elapsed time in the ICU.
 
-Other influential predictors included:
+Other influential features included:
 
 - Temperature
 - Heart rate
@@ -185,36 +209,59 @@ Other influential predictors included:
 - PaCO2
 - Temporal vital-sign features
 
-The dominance of `ICULOS` may indicate that the model learned a strong time-in-ICU effect. Although ICU length of stay was available at prediction time and was not direct temporal leakage, its importance raises concerns about transportability.
+The prominence of `ICULOS` suggests that the model may rely substantially on the time a patient has already spent in the ICU.
 
-Feature importance:
+Although this information is available at prediction time and does not constitute direct temporal leakage, its importance raises questions about model generalizability. Differences in ICU populations and length-of-stay patterns could affect performance in other clinical settings.
 
-- Does not establish causality
-- Does not show the direction of an association
-- May be divided among correlated features
-- May reflect clinical workflow as well as physiology
+Impurity-based feature importance describes how the fitted model uses its predictors. It does not establish causal relationships or indicate the direction of individual associations.
 
-## Main Limitations
+Correlated predictors may share importance, and influential features may reflect clinical measurement practices and workflows as well as underlying patient physiology.
 
-- Retrospective dataset
-- No external hospital validation
-- Strong class imbalance
-- Low precision at a high-sensitivity threshold
-- High false-alert burden
-- Possible dependence on time in the ICU
-- Measurement indicators may encode local clinical workflows
-- Some patients were already label-positive at their first available observation
-- No prospective evaluation of clinical outcomes or workflow effects
+## Limitations
 
-Patients whose first available observation already had a positive `SepsisLabel` were retained. For these patients, no earlier negative observation was available, which limits interpretation of prospective lead time.
+### Dataset and External Validation
+
+The project relies on retrospective ICU data. No external hospital dataset was used for validation.
+
+The reported performance therefore describes discrimination within the available dataset and does not establish generalizability to other hospitals or patient populations.
+
+### Class Imbalance and False-Positive Alerts
+
+Positive patient-hours represent only a small proportion of the dataset.
+
+The high-sensitivity classification threshold resulted in low precision and a substantial number of false-positive alerts. This limits the potential usefulness of the model in a clinical environment, where additional alerts may increase staff workload.
+
+### Dependence on Clinical Workflow
+
+The importance of `ICULOS` suggests that the model may depend on time-related patterns within the observed ICU stays.
+
+Measurement availability indicators may also reflect local diagnostic practices and clinical workflows rather than patient physiology alone.
+
+These patterns may differ between hospitals and healthcare systems.
+
+### Prediction Timing and Lead Time
+
+Some patients already had a positive `SepsisLabel` at their first available observation.
+
+These patients remained in the analysis. However, no earlier negative observation was available, which limits the interpretation of prospective lead time for this group.
+
+### Clinical Applicability
+
+The project did not include prospective evaluation of clinical outcomes or the effects of alerts on clinical workflows.
+
+The model has not been clinically validated, and the current results do not support its use in patient care.
 
 ## Conclusion
 
-The project demonstrates that current measurements, measurement availability and recent clinical trajectories contain information associated with the provided early sepsis label.
+Current clinical measurements, measurement availability, and recent physiological trends contain information associated with the provided hourly early-sepsis label.
 
-The Random Forest showed stable discrimination and outperformed the baseline models. However, its low precision and substantial false-alert burden illustrate an important distinction between statistical performance and clinical usefulness.
+Adding measurement indicators and temporal features improved logistic regression performance. The Random Forest achieved the strongest discrimination, with a ROC-AUC of 0.809 and an average precision of 0.103 on the held-out test cohort.
 
-> The model is a reproducible exploratory early-warning prototype, not a clinically validated prediction system.
+Performance was similar across grouped cross-validation and held-out testing. However, the low precision and substantial false-alert burden at the selected high-sensitivity threshold remain major limitations.
+
+The results illustrate why statistical discrimination alone is insufficient to establish the clinical usefulness of an early-warning system.
+
+The project provides a reproducible exploratory early-warning prototype rather than a clinically validated prediction system.
 
 ## Repository Structure
 
@@ -226,7 +273,7 @@ The Random Forest showed stable discrimination and outperformed the baseline mod
 
 ## Installation
 
-Install the required packages:
+Install the required Python packages:
 
 ```bash
 pip install pandas numpy matplotlib seaborn scikit-learn kagglehub jupyter
@@ -234,10 +281,7 @@ pip install pandas numpy matplotlib seaborn scikit-learn kagglehub jupyter
 
 ## Running the Project
 
-1. Clone the repository.
-2. Open the Jupyter notebook.
-3. Restart the kernel.
-4. Run all cells in order.
+Clone the repository and open the Jupyter notebook:
 
 ```bash
 git clone <repository-url>
@@ -245,7 +289,9 @@ cd <repository-name>
 jupyter notebook Sepsis_Prediction_V2-4.ipynb
 ```
 
-The notebook downloads the dataset using:
+Restart the notebook kernel and run all cells in order.
+
+The notebook downloads the dataset using KaggleHub:
 
 ```python
 kagglehub.dataset_download(
@@ -266,13 +312,10 @@ kagglehub.dataset_download(
 
 ## Potential Next Steps
 
-- External validation on an independent hospital dataset
-- Probability calibration
-- Subgroup performance analysis
-- Comparison with established clinical scores
-- Evaluation of alternative alert rules
-- Prospective clinical workflow assessment
+Further development should focus on model generalizability, probability calibration, and the practical implications of alert generation.
 
-## Disclaimer
+External validation on an independent hospital dataset would help assess whether the observed performance extends beyond the current cohort. Subgroup analysis could identify differences in performance across patient populations.
 
-This project was created for education and portfolio demonstration. The model has not been clinically validated and must not be used for diagnosis, treatment decisions or patient care.
+Additional work could compare the model with established clinical scores and investigate alternative alert rules.
+
+Prospective clinical workflow assessment would be necessary to determine how model-generated alerts affect clinical decision-making and staff workload.
